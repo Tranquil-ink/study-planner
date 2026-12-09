@@ -126,7 +126,9 @@ function compareGoal(goal: Pick<WeekItem, 'minutes' | 'targetUnits'>, completed:
     const target = quantityTicks(goal.targetUnits)
     return { reached: actualUnits >= target, percent: Math.round(Number(actualUnits) * 100 / Number(target)) }
   }
-  return { reached: actualMinutes >= goal.minutes, percent: Math.round(actualMinutes * 100 / goal.minutes) }
+  const reached = actualMinutes >= goal.minutes
+  const percent = Math.round(actualMinutes * 100 / goal.minutes)
+  return { reached, percent: reached ? percent : Math.min(percent, 99) }
 }
 
 export function weekSummary(data: Dataset, date: string, now: string) {
@@ -144,8 +146,7 @@ export function weekSummary(data: Dataset, date: string, now: string) {
     const key = subjectKey(item), entry = selectedEntry(data, item)
     const itemLogs = logs.filter(l => subjectKey(l) === key)
     const minutes = sumMinutes(itemLogs, l => l.actualMinutes), units = sumProgress(itemLogs)
-    const completedOn = entry?.kind === 'recurring' ? item.recurringCompletedOn : entry?.kind === 'todo' ? entry.completedOn : undefined
-    const completed = completedOn === undefined ? null : Boolean(completedOn && completedOn <= through)
+    const completed = entry?.kind === 'todo' ? Boolean(entry.completedOn && entry.completedOn <= through) : null
     const current = compareGoal(item, completed, minutes, units)
     const original = item.baseline && compareGoal(item.baseline, completed, minutes, units)
     const plannedMinutes = sumMinutes(schedules.filter(s => subjectKey(s) === key), s => s.plannedMinutes)

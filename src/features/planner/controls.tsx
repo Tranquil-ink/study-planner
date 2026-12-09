@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { dateLabel, isBusinessDate, minutesLabel, monthDay, shiftDate } from '../../domain/calendar'
+import { dateLabel, hoursInput, hoursLabel, isBusinessDate, minutesLabel, monthDay, shiftDate } from '../../domain/calendar'
 import { PRIORITY_LABEL, type GoalRow, type PoolEntry } from '../../domain/planning'
 import type { Dataset } from '../../domain/model'
 
@@ -64,9 +64,14 @@ export function GoalProgress({ row }: { row: GoalRow }) {
     const position = unit === '页' ? `p${current} / p${target}` : `${current} / ${target} ${unit}`
     return <ProgressBar label="周进度" detail={`${position} · ${Math.round(ratio * 100)}%`} ratio={ratio} />
   }
-  if (row.entry?.kind === 'todo' || row.entry?.kind === 'recurring') {
-    const label = row.entry.kind === 'recurring' ? '未完成' : '尚未完成'
-    return <p className={row.current.reached ? 'goal-done' : 'muted'}>{row.current.reached ? '已完成' : label}</p>
+  if (row.entry?.kind === 'recurring') {
+    const actual = hoursInput(row.actualMinutes)
+    const target = hoursLabel(row.item.minutes)
+    return <ProgressBar label="周进度" detail={`${actual} / ${target} · ${row.current.percent}%`}
+      ratio={row.actualMinutes / row.item.minutes} />
+  }
+  if (row.entry?.kind === 'todo') {
+    return <p className={row.current.reached ? 'goal-done' : 'muted'}>{row.current.reached ? '已完成' : '尚未完成'}</p>
   }
   return <p className="muted">未设进度目标</p>
 }

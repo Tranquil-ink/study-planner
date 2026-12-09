@@ -1,4 +1,4 @@
-import type { Command, ScheduleBlock, ScheduleInput, SchedulePeriod, TaskInput, TodoInput, WeekItem } from '../../domain/model'
+import type { Command, ScheduleBlock, ScheduleInput, SchedulePeriod, Subject, TaskInput, TodoInput, WeekItem } from '../../domain/model'
 import type { Editor } from './PlannerEditor'
 import type { PoolEntry } from '../../domain/planning'
 
@@ -7,7 +7,7 @@ export interface PlannerActions {
   edit: (command: Editor['command'], options?: Omit<Editor, 'base' | 'command'>) => void
   run: (command: Command, confirmation?: string) => void
   plan: (week: string, entry?: PoolEntry) => void
-  schedule: (date: string, period: SchedulePeriod) => void
+  schedule: (date: string, period: SchedulePeriod, subject?: Subject) => void
   complete: (schedule: ScheduleBlock) => void
   record: (date: string) => void
 }

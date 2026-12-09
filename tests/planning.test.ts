@@ -99,16 +99,40 @@ describe('本周预算、累计进度和日程完成口径', () => {
     expect(weekTargetDelta('8.2', starting).error).toMatch('须大于周初')
     expect(weekTargetDelta('', starting)).toEqual({ delta: null })
   })
-  it('已激活周期任务用预设时长进入目标，下一周有独立的完成状态', () => {
+  it('周期任务按实际日期分周累计，排满预算与旧完成日期不代表达标', () => {
     const data = planned()
-    data.todos.push({ ...recurring, ...audit, completedOn: null, activated: true, recurringNextWeek: '2026-10-26' })
-    const row = { ...savedGoal, id: randomUUID(), taskId: null, todoId: recurring.id, minutes: 45, targetUnits: null, recurringCompletedOn: '2026-10-20' }
+    data.todos.push({ ...recurring, ...audit, estimatedMinutes: 300, completedOn: null, activated: true, recurringNextWeek: '2026-10-26' })
+    const subject = { taskId: null, todoId: recurring.id }
+    const row = { ...savedGoal, ...subject, id: randomUUID(), minutes: 300, targetUnits: null,
+      baseline: { minutes: 360, targetUnits: null }, recurringCompletedOn: '2026-10-20' }
     data.weekItems.push(row)
+    data.schedules = [
+      { ...scheduled, ...subject, title: recurring.title, plannedMinutes: 180, plannedUnits: null, outcome: 'completed' },
+      { ...scheduled, ...subject, id: randomUUID(), date: '2026-10-21', title: recurring.title, plannedMinutes: 120, plannedUnits: null },
+    ]
+    const summary = (now: string, week = goal.weekStart) => weekSummary(data, week, now)
+      .items.find(result => result.item.todoId === recurring.id)
     expect(datasetSchema.safeParse(data).success).toBe(true)
-    expect(weekSummary(data, goal.weekStart, '2026-10-21').items.at(-1)).toMatchObject({ current: { reached: true }, progress: null })
-    expect(weekSummary(data, '2026-10-26', '2026-10-21').items).toMatchObject([
-      { projected: true, item: { todoId: recurring.id, minutes: 45 }, current: { reached: false }, progress: null },
-    ])
+    expect(summary('2026-10-21')).toMatchObject({ budget: 0, actualMinutes: 0, current: { reached: false, percent: 0 } })
+    data.workLogs = [log({ ...subject, titleSnapshot: recurring.title, progressDelta: null,
+      actualMinutes: 180, scheduleBlockId: data.schedules[0].id })]
+    expect(summary('2026-10-21')).toMatchObject({ actualMinutes: 180, current: { reached: false, percent: 60 },
+      original: { reached: false, percent: 50 } })
+
+    data.workLogs.push(log({ ...subject, titleSnapshot: recurring.title, progressDelta: null, createdOrder: 2,
+      date: '2026-10-21', actualMinutes: 120, scheduleBlockId: data.schedules[1].id }))
+    data.schedules[1].date = '2026-10-26'
+    expect(summary('2026-10-20')).toMatchObject({ actualMinutes: 180, current: { reached: false, percent: 60 } })
+    expect(summary('2026-10-26')).toMatchObject({ actualMinutes: 300, budget: 120, current: { reached: true, percent: 100 },
+      original: { reached: false, percent: 83 } })
+    expect(summary('2026-10-26', '2026-10-26')).toMatchObject({ projected: true, item: { minutes: 300 },
+      actualMinutes: 0, current: { reached: false, percent: 0 } })
+
+    data.workLogs[1].actualMinutes = 119
+    expect(summary('2026-10-26')?.current).toEqual({ reached: false, percent: 99 })
+    data.workLogs.pop()
+    expect(summary('2026-10-26')?.current).toEqual({ reached: false, percent: 60 })
+
     row.recurringCompletedOn = '2026-10-26'
     expect(datasetSchema.safeParse(data).success).toBe(false)
   })

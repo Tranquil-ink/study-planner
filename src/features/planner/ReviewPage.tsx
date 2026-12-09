@@ -47,7 +47,7 @@ export function ReviewPage({ data, date, now, setDate }: { data: Dataset; date: 
             {item.status !== 'active' && <span className="tag">{WEEK_STATUS[item.status]}</span>}</div>
           <dl className="report-fields">
             <div><dt>周初目标</dt><dd>{item.baseline ? <>
-              {describe(item.baseline.minutes, item.baseline.targetUnits)}{entry?.kind !== 'recurring' && ` · ${original?.percent ?? 0}%`}
+              {describe(item.baseline.minutes, item.baseline.targetUnits)} · {original?.percent ?? 0}%
             </> : '未确认'}</dd></div>
             <div><dt>{item.status === 'active' ? '当前目标' : '最后计划'}</dt><dd>{describe(item.minutes, item.targetUnits)}</dd></div>
             <div><dt>实际</dt><dd>{hoursLabel(actualMinutes)}{unit && ` · 新增 ${actualUnits} ${unit}`}</dd></div>

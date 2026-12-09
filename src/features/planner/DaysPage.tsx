@@ -1,46 +1,60 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 import { dateLabel, hoursLabel, minutesLabel, monthDay, sumMinutes, WEEKDAYS, weekdayIndex } from '../../domain/calendar'
-import { displayQuantity, PERIODS, subjectKey, type Dataset, type ScheduleBlock, type SchedulePeriod, type WorkLog } from '../../domain/model'
-import { daySummary, entrySubject, PERIOD_LABEL, selectedEntry, weekCandidates, weekSummary } from '../../domain/planning'
-import { AddButton, DateToolbar, Empty, EntryTag, GoalProgress, ProgressBar } from './controls'
+import { displayQuantity, PERIODS, subjectKey, type Dataset, type ScheduleBlock, type SchedulePeriod, type Subject, type WorkLog } from '../../domain/model'
+import { daySummary, PERIOD_LABEL, selectedEntry, weekSummary } from '../../domain/planning'
+import { AddButton, DateToolbar, Empty, EntryTag, ProgressBar } from './controls'
 import { editSchedule, type PlannerActions } from './actions'
+import { WeeklyGoals } from './WeeklyGoals'
 
 const SCHEDULE_DRAG_TYPE = 'application/x-study-planner-schedule'
+const GOAL_DRAG_TYPE = 'application/x-study-planner-goal'
 
 interface DropLocation { date: string; period: SchedulePeriod; beforeId: string | null }
+type DragSource = { kind: 'schedule'; id: string } | { kind: 'goal'; subject: Subject; key: string }
 interface BoardDrag {
-  id: string | null
+  source: DragSource | null
   target: DropLocation | null
-  start: (e: DragEvent, id: string) => void
+  startSchedule: (e: DragEvent, id: string) => void
+  startGoal: (e: DragEvent, subject: Subject) => void
   over: (e: DragEvent, to: DropLocation) => void
   drop: (e: DragEvent, to: DropLocation) => void
   end: () => void
 }
 
 function useBoardDrag(actions: PlannerActions): BoardDrag {
-  const [id, setId] = useState<string | null>(null)
+  const [source, setSource] = useState<DragSource | null>(null)
   const [target, setTarget] = useState<DropLocation | null>(null)
-  const end = () => { setId(null); setTarget(null) }
+  const end = () => { setSource(null); setTarget(null) }
   return {
-    id, target, end,
-    start(e, rowId) {
+    source, target, end,
+    startSchedule(e, id) {
       e.dataTransfer.effectAllowed = 'move'
-      e.dataTransfer.setData(SCHEDULE_DRAG_TYPE, rowId)
-      setId(rowId)
+      e.dataTransfer.setData(SCHEDULE_DRAG_TYPE, id)
+      setSource({ kind: 'schedule', id })
+    },
+    startGoal(e, subject) {
+      const key = subjectKey(subject)
+      if (!key) return
+      e.dataTransfer.effectAllowed = 'copy'
+      e.dataTransfer.setData(GOAL_DRAG_TYPE, key)
+      setSource({ kind: 'goal', subject, key })
     },
     over(e, to) {
-      if (!id || actions.disabled) return
+      if (!source || actions.disabled || (source.kind === 'goal' && to.beforeId !== null)) return
       e.preventDefault()
       e.stopPropagation()
-      e.dataTransfer.dropEffect = 'move'
+      e.dataTransfer.dropEffect = source.kind === 'goal' ? 'copy' : 'move'
       setTarget(old => old?.date === to.date && old.period === to.period && old.beforeId === to.beforeId ? old : to)
     },
     drop(e, to) {
-      if (!id || actions.disabled) return
+      if (!source || actions.disabled || (source.kind === 'goal' && to.beforeId !== null)) return
       e.preventDefault()
       e.stopPropagation()
-      if (e.dataTransfer.getData(SCHEDULE_DRAG_TYPE) === id && to.beforeId !== id) {
-        actions.run({ type: 'moveSchedule', value: { id, ...to } })
+      if (source.kind === 'goal' && e.dataTransfer.getData(GOAL_DRAG_TYPE) === source.key) {
+        actions.schedule(to.date, to.period, source.subject)
+      }
+      if (source.kind === 'schedule' && e.dataTransfer.getData(SCHEDULE_DRAG_TYPE) === source.id && to.beforeId !== source.id) {
+        actions.run({ type: 'moveSchedule', value: { id: source.id, ...to } })
       }
       end()
     },
@@ -58,8 +72,8 @@ function ScheduleCard({ data, row, now, actions, drag, following }: {
   const pending = outcome === 'pending'
   const target = { date, period, beforeId: id }
   const edit = () => actions.edit({ type: 'saveSchedule', value: editSchedule(row) }, { existing: true, title: '编辑安排' })
-  return <article className={`schedule-card schedule-${outcome} ${drag?.id === id ? 'dragging' : ''} ${drag?.target?.beforeId === id ? 'drop-before' : ''}`}
-    draggable={Boolean(drag) && !actions.disabled} onDragStart={e => drag?.start(e, id)} onDragEnd={drag?.end}
+  return <article className={`schedule-card schedule-${outcome} ${drag?.source?.kind === 'schedule' && drag.source.id === id ? 'dragging' : ''} ${drag?.target?.beforeId === id ? 'drop-before' : ''}`}
+    draggable={Boolean(drag) && !actions.disabled} onDragStart={e => drag?.startSchedule(e, id)} onDragEnd={drag?.end}
     onDragOver={e => drag?.over(e, target)} onDrop={e => drag?.drop(e, target)}>
     <div className="schedule-top">
       <h3><button className="schedule-title-button" disabled={actions.disabled} onClick={edit}>{title}</button></h3>
@@ -160,32 +174,15 @@ function LogCard({ log, data, actions }: { log: WorkLog; data: Dataset; actions:
     }, { existing: true, title: '编辑实际记录' })}>编辑记录</button></article>
 }
 
-function WeeklyGoals({ week, data, now }: { week: ReturnType<typeof weekSummary>; data: Dataset; now: string }) {
-  const goals = week.items.filter(row => row.item.status === 'active')
-  const candidates = weekCandidates(data, week.week, now)
-  return <section className="board-goals" aria-label="日程中的本周目标">
-    <div className="board-goals-header"><h2>本周目标</h2><a href="#planning">{goals.length ? '查看本周目标' : '设定本周目标'}</a></div>
-    {(goals.length > 0 || candidates.length > 0) && <div className="board-goals-items">
-      {goals.map(row => <article key={subjectKey(row.item)} className="board-goal">
-        <div className="board-goal-heading">
-          <h3>{row.entry?.title}</h3>
-          <span className={row.budget < 0 ? 'warning-text' : ''}>
-            {row.budget < 0 ? '超出预算' : '预算剩余'} <strong>{hoursLabel(Math.abs(row.budget))}</strong>
-          </span>
-        </div>
-        <GoalProgress row={row} />
-      </article>)}
-      {candidates.map(entry => <article key={subjectKey(entrySubject(entry))} className="board-goal">
-        <div className="board-goal-heading"><h3>{entry.title}</h3><span>待设目标</span></div>
-      </article>)}
-    </div>}
-  </section>
+export function TodayPage({ data, now, actions }: { data: Dataset; now: string; actions: PlannerActions }) {
+  const drag = useBoardDrag(actions)
+  return <DayPage data={data} date={now} now={now} actions={actions} drag={drag} />
 }
 
-export function DayPage({ data, date, now, actions }: {
-  data: Dataset; date: string; now: string; actions: PlannerActions
+function DayPage({ data, date, now, actions, drag }: {
+  data: Dataset; date: string; now: string; actions: PlannerActions; drag: BoardDrag
 }) {
-  const day = daySummary(data, date, now), drag = useBoardDrag(actions)
+  const day = daySummary(data, date, now)
   const overdue = date === now ? data.schedules.filter(s => s.date < now && s.outcome === 'pending') : []
   return <div className="stack">
     <div className="day-columns">
@@ -210,11 +207,10 @@ export function DayPage({ data, date, now, actions }: {
   </div>
 }
 
-function WeekBoard({ days, date, data, now, actions, openDay }: {
-  days: DayData[]; date: string; data: Dataset; now: string; actions: PlannerActions; openDay: (day: string) => void
+function WeekBoard({ days, date, data, now, actions, drag, openDay }: {
+  days: DayData[]; date: string; data: Dataset; now: string; actions: PlannerActions; drag: BoardDrag; openDay: (day: string) => void
 }) {
   const board = useRef<HTMLDivElement>(null)
-  const drag = useBoardDrag(actions)
   useEffect(() => {
     const viewport = board.current
     const selected = viewport?.querySelector<HTMLElement>(`[data-board-date="${date}"]`)
@@ -231,6 +227,7 @@ export function CalendarPage({ data, date, now, setDate, initialMode, actions }:
   data: Dataset; date: string; now: string; setDate: (date: string) => void; initialMode: 'week' | 'day'; actions: PlannerActions
 }) {
   const [mode, setMode] = useState(initialMode)
+  const drag = useBoardDrag(actions)
   const week = weekSummary(data, date, now)
   const inWeek = mode === 'week'
   return <div className="stack calendar-page">
@@ -241,9 +238,10 @@ export function CalendarPage({ data, date, now, setDate, initialMode, actions }:
         <button aria-pressed={!inWeek} onClick={() => setMode('day')}>日视图</button>
       </div>
     </div>
-    <WeeklyGoals week={week} data={data} now={now} />
-    {inWeek ? <WeekBoard days={week.days} date={date} data={data} now={now} actions={actions}
+    <WeeklyGoals week={week} data={data} now={now} draggable={!actions.disabled}
+      onDragStart={drag.startGoal} onDragEnd={drag.end} />
+    {inWeek ? <WeekBoard days={week.days} date={date} data={data} now={now} actions={actions} drag={drag}
       openDay={day => { setDate(day); setMode('day') }} />
-      : <DayPage data={data} date={date} now={now} actions={actions} />}
+      : <DayPage data={data} date={date} now={now} actions={actions} drag={drag} />}
   </div>
 }
