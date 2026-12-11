@@ -6,6 +6,7 @@ import { ENTRY_LABEL, entrySubject, isPlannable, PERIOD_LABEL, poolEntries, PRIO
   weekCandidates, weekGoalItems, weekTargetDelta, type PoolEntry } from '../../domain/planning'
 import { taskProgress, ticksQuantity } from '../../domain/work-logs'
 import { newRecurringTask, newTask, newTodo } from './actions'
+import { ScheduleTaskPicker } from './ScheduleTaskPicker'
 
 type EditableCommand = Extract<Command, { type: 'saveCategory' | 'saveProject' | 'saveTask' | 'saveTodo'
   | 'saveSchedule' | 'createScheduledEntry' | 'moveSchedule' | 'completeSchedule' | 'saveWorkLog'
@@ -19,6 +20,7 @@ export interface Editor {
   existing?: boolean
   dirty?: boolean
   lockedSubject?: boolean
+  estimateSchedule?: boolean
   title?: string
   targetPosition?: string
 }
@@ -171,63 +173,60 @@ function ScheduleFields({ command, data, now, existing, onChange }: {
 }) {
   const v = command.type === 'saveSchedule' ? command.value : command.value.schedule
   const draft = command.type === 'createScheduledEntry' ? command.value.entry : null
-  const [kind, setKind] = useState<PoolEntry['kind'] | 'standalone'>(selectedEntry(data, v)?.kind ?? 'standalone')
-  const key = subjectKey(v)
-  const entries = sortPool(poolEntries(data).filter(e => e.kind === kind &&
-    (subjectKey(entrySubject(e)) === key || isPlannable(e, data))), now)
+  const selected = selectedEntry(data, v)
+  const recurring = draft?.type === 'saveTodo' ? draft.value.recursWeekly : selected?.kind === 'recurring'
   const category = data.categories.find(row => !row.archived)
   const patch = (p: Partial<ScheduleInput>) => {
     const schedule = { ...v, ...p }
     if (draft) onChange({ type: 'createScheduledEntry', value: { entry: draft, schedule } })
     else onChange({ type: 'saveSchedule', value: schedule })
   }
-  function changeKind(next: typeof kind) {
-    setKind(next)
-    onChange({ type: 'saveSchedule', value: { ...v, taskId: null, todoId: null, title: '', plannedUnits: null,
-      plannedRangeText: next === 'recurring' ? '' : v.plannedRangeText } })
+  function createEntry(kind: PoolEntry['kind']) {
+    const entry: EntryCommand = kind === 'task'
+      ? { type: 'saveTask', value: { ...newTask(category?.id ?? ''), title: v.title } }
+      : { type: 'saveTodo', value: { ...(kind === 'recurring' ? newRecurringTask(category?.id ?? '') : newTodo()), title: v.title } }
+    const schedule = { ...v, taskId: entry.type === 'saveTask' ? entry.value.id : null,
+      todoId: entry.type === 'saveTodo' ? entry.value.id : null, plannedUnits: null,
+      plannedRangeText: kind === 'recurring' ? '' : v.plannedRangeText }
+    onChange({ type: 'createScheduledEntry', value: { entry, schedule } })
   }
-  function chooseSubject(value: string) {
-    if (value === 'new') {
-      const entry: EntryCommand = kind === 'task' ? { type: 'saveTask', value: newTask(category?.id ?? '') }
-        : { type: 'saveTodo', value: kind === 'recurring' ? newRecurringTask(category?.id ?? '') : newTodo() }
-      const schedule = { ...v, taskId: entry.type === 'saveTask' ? entry.value.id : null,
-        todoId: entry.type === 'saveTodo' ? entry.value.id : null, title: '', plannedUnits: null }
-      onChange({ type: 'createScheduledEntry', value: { entry, schedule } })
-      return
-    }
-    const entry = entries.find(e => subjectKey(entrySubject(e)) === value)
-    const subject = entry ? entrySubject(entry) : { taskId: null, todoId: null }
-    const estimate = entry && entry.kind !== 'task' ? Math.min(entry.estimatedMinutes ?? 0, 1440) : 0
-    onChange({ type: 'saveSchedule', value: { ...v, ...subject, title: entry?.title ?? '', plannedUnits: null,
-      plannedMinutes: v.plannedMinutes || estimate } })
+  function setStandaloneTitle(title: string) {
+    onChange({ type: 'saveSchedule', value: { ...v, taskId: null, todoId: null, title, plannedUnits: null } })
   }
-  const unit = draft?.type === 'saveTask' ? draft.value.unitName : data.tasks.find(t => t.id === v.taskId)?.unitName
-  const typeLabel = kind === 'standalone' ? '独立任务' : ENTRY_LABEL[kind]
-  const choiceLabel = `选择${typeLabel}`
+  function chooseSubject(entry: PoolEntry) {
+    const subject = entrySubject(entry)
+    const sameSubject = subjectKey(v) === subjectKey(subject)
+    const estimate = entry.kind === 'todo' ? Math.min(entry.estimatedMinutes ?? 0, 1440) : 0
+    patch({ ...subject, title: entry.title, plannedUnits: sameSubject ? v.plannedUnits : null,
+      plannedRangeText: entry.kind === 'recurring' ? '' : v.plannedRangeText, plannedMinutes: v.plannedMinutes || estimate })
+  }
+  const unit = draft?.type === 'saveTask' ? draft.value.unitName : selected?.kind === 'task' ? selected.unitName : undefined
   return <>
-    <label>任务类型<select aria-label="任务类型" value={kind} onChange={e => changeKind(e.target.value as typeof kind)}>
-      <option value="standalone">独立任务</option>
-      {Object.entries(ENTRY_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-    </select></label>
-    {kind === 'standalone' ? <TextField label="安排名称" value={v.title} onChange={title => patch({ title })} /> : <>
-      <label>{choiceLabel}<select aria-label={choiceLabel} value={draft ? 'new' : key ?? ''} required onChange={e => chooseSubject(e.target.value)}>
-        <option value="">请选择</option>
-        {!existing && (kind === 'todo' || category) && <option value="new">＋ 新增{typeLabel}</option>}
-        {entries.map(e => <option key={e.id} value={subjectKey(entrySubject(e)) ?? ''}>{e.title}</option>)}
-      </select></label>
-      {kind !== 'todo' && !category && !entries.length && <p className="muted">在任务池创建分类后可新增{typeLabel}。</p>}
-    </>}
-    {draft && <div className="schedule-entry-fields">
+    {draft ? <div className="schedule-entry-fields">
+      <div className="section-heading">
+        <strong>新增{ENTRY_LABEL[draft.type === 'saveTask' ? 'task' : draft.value.recursWeekly ? 'recurring' : 'todo']}</strong>
+        <button type="button" className="button-text" onClick={() => setStandaloneTitle(v.title)}>返回任务搜索</button>
+      </div>
       <EntryFields key={draft.value.id} command={draft} data={data} embedded onChange={entry => onChange({
         type: 'createScheduledEntry', value: { entry, schedule: { ...v, title: entry.value.title } },
       })} />
-    </div>}
+    </div> : <>
+      <ScheduleTaskPicker data={data} now={now} value={v} onTitleChange={setStandaloneTitle} onSelect={chooseSubject} />
+      {!existing && <details className="schedule-create-entry">
+        <summary>新建任务</summary>
+        <div className="schedule-create-options">
+          {category && <button type="button" onClick={() => createEntry('task')}>新增长期任务</button>}
+          {category && <button type="button" onClick={() => createEntry('recurring')}>新增周期任务</button>}
+          <button type="button" onClick={() => createEntry('todo')}>新增临时待办</button>
+        </div>
+      </details>}
+    </>}
     <div className="form-pair">
       <DateField label="安排日期" required value={v.date} onChange={date => patch({ date })} />
       <PeriodField value={v.period} onChange={period => patch({ period })} />
     </div>
-    <HoursField key={key ?? 'standalone'} label="计划时长（h）" value={v.plannedMinutes} max={1440} onChange={plannedMinutes => patch({ plannedMinutes })} />
-    {kind !== 'recurring' && <div className={unit ? 'form-pair' : undefined}>
+    <HoursField key={subjectKey(v) ?? 'standalone'} label="计划时长（h）" value={v.plannedMinutes} max={1440} onChange={plannedMinutes => patch({ plannedMinutes })} />
+    {!recurring && <div className={unit ? 'form-pair' : undefined}>
       {unit && <label>目标新增（{unit}，可选）<input inputMode="decimal" value={v.plannedUnits ?? ''} onChange={e => patch({ plannedUnits: e.target.value || null })} /></label>}
       <label>目标位置（可选）<input value={v.plannedRangeText} maxLength={500} placeholder="例如第 3 章" onChange={e => patch({ plannedRangeText: e.target.value })} /></label>
     </div>}
@@ -330,6 +329,17 @@ function EditorFields({ editor, data, now, onChange, onTargetChange }: {
     </>
   }
   if (command.type === 'saveSchedule' || command.type === 'createScheduledEntry') {
+    if (editor.estimateSchedule && command.type === 'saveSchedule') {
+      const v = command.value
+      return <>
+        <div className="form-context completion-context">
+          <strong>{selectedEntry(data, v)?.title ?? v.title}</strong>
+          <span>{dateLabel(v.date)} · {PERIOD_LABEL[v.period]}</span>
+        </div>
+        <HoursField label="计划时长（h）" value={v.plannedMinutes} max={1440}
+          onChange={plannedMinutes => onChange({ ...command, value: { ...v, plannedMinutes } })} />
+      </>
+    }
     return <ScheduleFields command={command} data={data} now={now} existing={editor.existing} onChange={onChange} />
   }
   if (command.type === 'moveSchedule') {
@@ -412,11 +422,15 @@ export function PlannerEditor({ editor, data, now, disabled, error, status, retr
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const el = dialog.current
-    if (el && !el.open) el.showModal()
+    if (el && !el.open) {
+      el.showModal()
+      if (editor.estimateSchedule) el.querySelector('input')?.focus()
+    }
     return () => { el?.close() }
-  }, [])
+  }, [editor.estimateSchedule])
   const outOfDate = editor.base !== data.revision
-  return <dialog ref={dialog} className={`planner-dialog ${editor.command.type === 'completeSchedule' || editor.command.type === 'moveSchedule' ? 'planner-modal' : ''}`} aria-labelledby="planner-form-title" onCancel={e => { e.preventDefault(); onCancel() }}>
+  const modal = editor.estimateSchedule || editor.command.type === 'completeSchedule' || editor.command.type === 'moveSchedule'
+  return <dialog ref={dialog} className={`planner-dialog ${modal ? 'planner-modal' : ''}`} aria-labelledby="planner-form-title" onCancel={e => { e.preventDefault(); onCancel() }}>
     <div className="drawer-heading">
       <h2 id="planner-form-title">{editor.title ?? titles[editor.command.type]}</h2>
       <button type="button" className="button-text" onClick={onCancel} disabled={disabled} aria-label="关闭表单">关闭</button>

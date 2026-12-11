@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { displayQuantity, quantityTicks, subjectKey, type Category, type Dataset, type Project } from '../../domain/model'
 import { hoursLabel } from '../../domain/calendar'
-import { ENTRY_LABEL, entrySubject, isOpen, isPlannable, poolEntries, sortPool, type PoolEntry } from '../../domain/planning'
+import { ENTRY_LABEL, entrySubject, isOpen, isPlannable, poolEntries, sortPool, weekSummary, type GoalRow, type PoolEntry } from '../../domain/planning'
 import { taskProgress } from '../../domain/work-logs'
-import { AddButton, Empty, EntryTag, ProgressBar } from './controls'
+import { AddButton, Empty, EntryTag, GoalProgress, ProgressBar } from './controls'
 import { newRecurringTask, newTask, newTodo, type PlannerActions } from './actions'
 
-function PoolCard({ entry, data, now, actions }: { entry: PoolEntry; data: Dataset; now: string; actions: PlannerActions }) {
+function PoolCard({ entry, data, now, actions, goal }: {
+  entry: PoolEntry; data: Dataset; now: string; actions: PlannerActions; goal?: GoalRow
+}) {
   const progress = entry.kind === 'task' ? taskProgress(entry, data.workLogs, now) : null
   const total = entry.kind === 'task' && entry.totalUnits !== null ? quantityTicks(entry.totalUnits) : 0n
   const edit = () => {
@@ -38,7 +40,10 @@ function PoolCard({ entry, data, now, actions }: { entry: PoolEntry; data: Datas
     </>}
     {entry.kind === 'todo' && <p className="muted">{entry.completedOn ? `${entry.completedOn} 完成` :
       entry.estimatedMinutes === null ? '待估算' : `预计 ${hoursLabel(entry.estimatedMinutes)}`}</p>}
-    {entry.kind === 'recurring' && <p className="item-detail">每周 <strong>{hoursLabel(entry.estimatedMinutes)}</strong></p>}
+    {entry.kind === 'recurring' && <>
+      <p className="item-detail">每周 <strong>{hoursLabel(entry.estimatedMinutes)}</strong></p>
+      {goal && <GoalProgress row={goal} />}
+    </>}
     {entry.note && <p className="item-note">{entry.note}</p>}
     <div className="pool-card-footer">
       {(entry.archived || entry.kind !== 'recurring') && <span className="muted">{entry.archived ? '已归档' : ENTRY_LABEL[entry.kind]}</span>}
@@ -67,8 +72,13 @@ export function PoolPage({ data, now, actions }: { data: Dataset; now: string; a
     && (closed || isOpen(e))
     && (!search || [e.title, e.note, data.categories.find(c => c.id === e.categoryId)?.name,
       data.projects.find(p => p.id === e.projectId)?.title].some(part => part?.toLowerCase().includes(search)))), now)
-  const cards = (rows: PoolEntry[]) => rows.length > 0 &&
-    <div className="pool-cards">{rows.map(e => <PoolCard key={subjectKey(entrySubject(e))} entry={e} data={data} now={now} actions={actions} />)}</div>
+  const recurringGoals = new Map(weekSummary(data, now, now).items
+    .filter(row => row.entry?.kind === 'recurring' && row.item.status === 'active')
+    .map(row => [subjectKey(row.item), row]))
+  const cards = (rows: PoolEntry[]) => rows.length > 0 && <div className="pool-cards">{rows.map(entry => {
+    const key = subjectKey(entrySubject(entry))
+    return <PoolCard key={key} entry={entry} data={data} now={now} actions={actions} goal={recurringGoals.get(key)} />
+  })}</div>
   const categoryGroups = data.categories.filter(c => (!search && (closed || !c.archived)) || entries.some(e => e.categoryId === c.id))
   const inbox = entries.filter(e => e.categoryId === null)
   const addTodo = (categoryId: string | null, projectId: string | null) =>

@@ -205,15 +205,6 @@ progress::-moz-progress-bar { background: var(--progress-fill, #278577); }
 
 /* Schedule board */
 .content:has(.calendar-page) { max-width: 1720px; }
-.board-goals { display: grid; gap: 10px; background: #e9f1e9; border: 1px solid #d6e3d9; border-radius: var(--radius); padding: 12px 14px; }
-.board-goals-header, .board-goal-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; }
-.board-goals h2 { font-size: 1.05rem; }
-.board-goals-header a { color: var(--accent); font-size: .87rem; text-underline-offset: 3px; }
-.board-goals-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 8px; }
-.board-goal { display: grid; gap: 7px; min-width: 0; background: var(--paper); border: 1px solid #d7e2d7; border-radius: 10px; padding: 9px 10px; }
-.board-goal-heading h3 { font-size: .97rem; }
-.board-goal-heading > span { color: var(--muted); font-size: .79rem; }
-.board-goal-heading > span.warning-text { color: var(--warning); }
 .week-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(222px, 1fr); gap: 10px; align-items: start;
   overflow-x: auto; overscroll-behavior-inline: contain; padding: 2px 2px 13px; scrollbar-color: #9eafa2 #e8eee7; }
 .board-day { min-width: 0; border: 1px solid var(--line); border-radius: 13px; background: #f9faf7; }
@@ -258,6 +249,8 @@ button.schedule-mark-skip { color: var(--muted); border-color: transparent; back
 .schedule-move { color: var(--muted); min-width: 44px; }
 
 .schedule-entry-fields { display: grid; gap: 12px; background: var(--surface); border-radius: 10px; padding: 12px; }
+.schedule-create-entry summary { width: fit-content; color: var(--accent); cursor: pointer; }
+.schedule-create-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .completion-context { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
 .completion-context span { font-size: .85rem; color: var(--muted); }
 .planner-dialog.planner-modal { inset: 0; margin: auto; height: fit-content; max-height: calc(100dvh - 24px); width: min(490px, calc(100vw - 24px));

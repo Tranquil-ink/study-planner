@@ -4,10 +4,10 @@ import type { Repository } from '../data/repository'
 import { SnapshotGuard } from '../data/session-store'
 import { today } from '../domain/calendar'
 import { subjectKey, validateCommand, type Command, type Operation, type Snapshot } from '../domain/model'
-import { entrySubject, progressBeforeWeek, selectedEntry, weekTargetDelta } from '../domain/planning'
+import { entrySubject, isPlannable, progressBeforeWeek, selectedEntry, weekTargetDelta } from '../domain/planning'
 import type { Page } from '../navigation'
 import { editWeekItem, type PlannerActions } from './planner/actions'
-import { CalendarPage, DayPage } from './planner/DaysPage'
+import { CalendarPage, TodayPage } from './planner/DaysPage'
 import { PlannerEditor, type Editor } from './planner/PlannerEditor'
 import { PoolPage } from './planner/PoolPage'
 import { ReviewPage } from './planner/ReviewPage'
@@ -146,9 +146,13 @@ export function Workspace({ repository, page, authorized, expire, logout, login,
         minutes: entry && entry.kind !== 'task' ? entry.estimatedMinutes ?? 0 : 0, targetUnits: null } },
       { title: entry?.kind === 'recurring' && entry.activated ? '编辑目标' : '设定目标', lockedSubject: !!entry })
     },
-    schedule(date, period) {
-      edit({ type: 'saveSchedule', value: { id: crypto.randomUUID(), date, period, taskId: null, todoId: null,
-        title: '', plannedMinutes: 0, plannedUnits: null, plannedRangeText: '', note: '' } }, { title: '新增安排' })
+    schedule(date, period, subject = { taskId: null, todoId: null }) {
+      if (!snapshot) return
+      const entry = selectedEntry(snapshot, subject)
+      if (subjectKey(subject) && (!entry || !isPlannable(entry, snapshot))) return
+      edit({ type: 'saveSchedule', value: { id: crypto.randomUUID(), date, period, taskId: subject.taskId, todoId: subject.todoId,
+        title: entry?.title ?? '', plannedMinutes: 0, plannedUnits: null, plannedRangeText: '', note: '' } },
+      { title: '新增安排', estimateSchedule: !!entry })
     },
     complete(schedule) {
       if (!snapshot) return
@@ -226,7 +230,7 @@ export function Workspace({ repository, page, authorized, expire, logout, login,
       {!editor && retry}
     </div>
     {snapshot ? <>
-      {page.id === 'today' && <DayPage data={snapshot} date={now} now={now} actions={actions} />}
+      {page.id === 'today' && <TodayPage data={snapshot} now={now} actions={actions} />}
       {page.id === 'tasks' && <PoolPage data={snapshot} now={now} actions={actions} />}
       {page.id === 'planning' && <WeekPage data={snapshot} date={date} now={now} setDate={setDate} actions={actions} />}
       {page.id === 'calendar' && <CalendarPage data={snapshot} date={date} now={now} setDate={setDate} actions={actions} initialMode={calendarStart} />}

@@ -1,0 +1,34 @@
+.schedule-task-picker {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.schedule-task-options {
+  margin: 0;
+  max-height: min(16rem, 42dvh);
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+
+.schedule-task-options [role="option"] {
+  display: grid;
+  min-height: 44px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.schedule-task-options [role="option"]:hover,
+.schedule-task-options [aria-selected="true"] {
+  background: var(--accent-soft);
+}
+
+.schedule-task-options small {
+  color: var(--muted);
+}
